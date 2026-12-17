@@ -75,6 +75,9 @@ header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;
 .btn.danger.armed{background:var(--low);color:#fff;border-color:transparent}
 .icon-btn{width:38px;height:38px;display:grid;place-items:center;padding:0}
 
+.rank-row.dup-row{cursor:default}
+.rank-row.dup-row:has(input){cursor:pointer}
+.dup-row input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent)}
 /* poster */
 .poster{position:relative;flex:none;border-radius:5px;overflow:hidden;
   background:linear-gradient(150deg,var(--pc),color-mix(in srgb,var(--pc) 45%,#000));
@@ -646,6 +649,15 @@ header{align-items:center;margin:6px 0 26px}
   </div>
 </dialog>
 
+<!-- 본 작품과 겹치는 볼 작품 -->
+<dialog id="dupDlg">
+  <div class="sheet">
+    <div class="sheet-hd"><h3>이미 본 작품이에요</h3></div>
+    <div class="sheet-bd"><p class="bmsg" id="dupMsg" style="margin-top:0"></p><div class="rank" id="dupList"></div></div>
+    <div class="sheet-ft"><div class="right"><button type="button" class="btn" id="dupKeep">남겨 두기</button><button type="button" class="btn primary" id="dupGo">볼 작품에서 빼기</button></div></div>
+  </div>
+</dialog>
+
 <!-- 추가 링크 -->
 <dialog id="addDlg">
   <div class="sheet">
@@ -660,14 +672,14 @@ header{align-items:center;margin:6px 0 26px}
   <form class="sheet" id="tmdbForm" method="dialog" novalidate>
     <div class="sheet-hd"><h3>포스터 설정</h3></div>
     <div class="sheet-bd">
-      <p style="margin:4px 0 0;line-height:1.6;color:var(--muted);font-size:14px">TMDB에서 제목으로 포스터를 찾아 붙여요. 기기마다 처음 한 번만 키를 넣으면 돼요.</p>
+      <p style="margin:4px 0 0;line-height:1.6;color:var(--muted);font-size:14px">TMDB에서 제목으로 포스터를 찾아 붙여요. 동기화를 켜 두면 한 기기에만 키를 넣어도 돼요.</p>
       <ol style="margin:12px 0 0;padding-left:20px;font-size:14px;line-height:1.7">
         <li><a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener" style="color:var(--accent);font-weight:700">TMDB API 설정 열기 ↗</a></li>
         <li>맨 아래 <b>API 키</b>(32자리)를 복사</li>
         <li>아래에 붙여넣고 <b>저장</b></li>
       </ol>
       <label class="f"><span>TMDB API 키</span><input class="in" id="tmdbKey" autocomplete="off" spellcheck="false" placeholder="32자리 키 (긴 읽기 토큰도 돼요)"></label>
-      <p class="bmsg" id="tmdbMsg">키는 이 기기의 브라우저에만 저장돼요.</p>
+      <p class="bmsg" id="tmdbMsg"></p>
     </div>
     <div class="sheet-ft">
       <button type="button" class="btn ghost danger sm" id="tmdbOff" hidden>키 지우기</button>
@@ -699,7 +711,7 @@ const lsSet = (k,v) => { try{ localStorage.setItem(k,v); return true; }catch(_){
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- 상수 ---------- */
-const APP_VERSION = 'v1.7'; /* v1.0 첫 버전 · v1.1 데이로그 가져오기 · v1.2 TMDB 포스터 · v1.3 OTT 서비스별 탭 · v1.4 시리즈·다큐, 보는 중, 재관람, 통계 · v1.5 추가 링크 · v1.6 본 작품 연도 탭 · v1.7 휴대폰 한 줄 목록, 통계 1열 */
+const APP_VERSION = 'v1.8'; /* v1.0 첫 버전 · v1.1 데이로그 가져오기 · v1.2 TMDB 포스터 · v1.3 OTT 서비스별 탭 · v1.4 시리즈·다큐, 보는 중, 재관람, 통계 · v1.5 추가 링크 · v1.6 본 작품 연도 탭 · v1.7 휴대폰 한 줄 목록, 통계 1열 · v1.8 TMDB 키 기기 공유, 저장 직후 포스터 붙이기, 본 작품과 겹치는 볼 작품 정리 */
 const KEY = 'endingcredit.v2', OLD_KEY = 'endingcredit.v1', THEME_KEY = 'endingcredit.theme';
 const PLACES = [['극장','#7c5cd6'],['넷플릭스','#e50914'],['쿠팡플레이','#1f7ae0'],['디즈니플러스','#0b2fa8'],['아마존프라임','#00a8e1'],['블루레이','#5b6b84'],['TV','#2f8f6a']];
 /* 예전 'OTT' 기록은 지우지 않는다 — 그런 기록이 있을 때만 탭·선택지에 보인다 */
@@ -750,6 +762,7 @@ function normEntry(raw){
     date: String(raw.date || ''), where: String(raw.where || ''),
     poster: /^\/[\w.-]+$/.test(raw.poster || '') ? raw.poster : '', tmdbId: +raw.tmdbId || 0, tmdbType: raw.tmdbType === 'tv' ? 'tv' : 'movie',
     backdrop: /^\/[\w.-]+$/.test(raw.backdrop || '') ? raw.backdrop : '',
+    keepDup: raw.keepDup === true,
     createdAt: +raw.createdAt || Date.now(), updatedAt: +raw.updatedAt || Date.now()
   };
 }
@@ -788,8 +801,8 @@ function makePoster(e, size){
 }
 
 /* ---------- TMDB 포스터 ----------
-   키는 이 기기 브라우저에만 둔다. 기록에는 포스터 경로(/abc.jpg)와 TMDB 번호만 남겨서 동기화된다. */
-const TMDB_KEY = 'endingcredit.tmdb', IMG = 'https://image.tmdb.org/t/p/';
+   키는 브라우저에 두고, 동기화를 켜면 Gist의 별도 파일로 기기끼리 나눈다(기록·백업 파일에는 안 들어간다). 기록에는 포스터 경로(/abc.jpg)와 TMDB 번호만 남겨서 동기화된다. */
+const TMDB_KEY = 'endingcredit.tmdb', TMDB_AT = 'endingcredit.tmdbAt', IMG = 'https://image.tmdb.org/t/p/';
 const tmdbKey = () => (lsGet(TMDB_KEY) || '').trim();
 const normT = s => String(s || '').replace(/[\s:·.,!?'"\-–—]/g, '').toLowerCase();
 async function tmdb(path, params, key = tmdbKey()){
@@ -829,9 +842,11 @@ async function fillPosters(quiet = true){
   const targets = state.entries.filter(e => !e.poster && (!quiet || !triedPoster.has(e.id)));
   let got = 0, miss = 0, bd = 0;
   try {
-    for (const e of targets){
-      triedPoster.add(e.id);
-      const m = bestMatch(e, await searchMovies(e.title, e.year, e.kind));
+    for (const e0 of targets){
+      triedPoster.add(e0.id);
+      const m = bestMatch(e0, await searchMovies(e0.title, e0.year, e0.kind));
+      const e = state.entries.find(x => x.id === e0.id); /* 찾는 사이 동기화로 목록이 바뀌었을 수 있다 */
+      if (!e || e.poster) continue;
       if (m){ e.poster = m.poster; e.tmdbId = m.id; e.tmdbType = m.type; e.backdrop = m.backdrop || ''; if (!e.year && m.year) e.year = m.year; e.updatedAt = Date.now(); got++; } else miss++;
     }
     /* 포스터만 있고 배경 그림이 없는 기록 — 맨 위 카드 뒤 배경에 쓴다 */
@@ -853,7 +868,7 @@ function renderTmdbBadge(){ $('#tmdbBadge').textContent = tmdbKey() ? '· 켜짐
 function openTmdb(){
   const has = !!tmdbKey();
   $('#tmdbKey').value = ''; $('#tmdbKey').placeholder = has ? '저장된 키가 있어요 · 바꾸려면 새 키를 붙여넣기' : '32자리 키 (긴 읽기 토큰도 돼요)';
-  $('#tmdbMsg').textContent = '키는 이 기기의 브라우저에만 저장돼요.';
+  $('#tmdbMsg').textContent = syncCfg() ? '키는 동기화용 비공개 Gist에도 저장돼서, 연결된 기기가 함께 써요. 지우면 다른 기기에서도 꺼져요.' : '지금은 동기화가 꺼져 있어서 이 기기에만 저장돼요.';
   $('#tmdbOff').hidden = !has;
   $('#tmdbDlg').showModal();
 }
@@ -1257,6 +1272,7 @@ function openForm(id, mode, convert){
   setWhere(e ? e.where : '');
   setRating(e && !converting ? e.rating : 0);
   btnDel.hidden = !e || converting; disarm();
+  unpicked = false;
   picked = e && e.poster ? { id: e.tmdbId, type: e.tmdbType, poster: e.poster, title: e.title, year: e.year } : null;
   renderPicks(picked ? [picked] : []);
   if (e && !e.poster) searchPicks();
@@ -1268,7 +1284,7 @@ form.addEventListener('submit', ev => {
   ev.preventDefault();
   const title = $('#fTitle').value.trim();
   if (!title){ $('#fTitle').style.borderColor = 'var(--low)'; $('#fTitle').focus(); return; }
-  const now = Date.now();
+  const now = Date.now(); let savedId = editingId;
   const base = { title, year: $('#fYear').value.replace(/\D/g,'').slice(0,4), where, kind: fkind, season: fkind === 'series' ? $('#fSeason').value.trim() : '',
     poster: picked ? picked.poster : '', tmdbId: picked ? picked.id : 0, tmdbType: picked ? (picked.type || 'movie') : 'movie',
     backdrop: picked ? (picked.backdrop || (editingId && (state.entries.find(x => x.id === editingId) || {}).tmdbId === picked.id ? state.entries.find(x => x.id === editingId).backdrop : '')) : '', updatedAt: now };
@@ -1278,8 +1294,11 @@ form.addEventListener('submit', ev => {
     : { ...base, status: 'seen', rating, line: $('#fLine').value.trim(), note: $('#fNote').value.replace(/\s+$/,''), date,
         rewatches: [...new Set(formRw.filter(d => d !== date))].sort() };
   if (editingId) Object.assign(state.entries.find(x => x.id === editingId), data);
-  else state.entries.push(normEntry({ id: uid(), createdAt: now, ...data }));
+  else { savedId = uid(); state.entries.push(normEntry({ id: savedId, createdAt: now, ...data })); }
   save(); editDlg.close();
+  /* 포스터를 안 고르고 저장했으면 제목이 똑같은 작품을 바로 찾아 붙인다 (일부러 뺀 경우는 그대로) */
+  if (!picked && !unpicked){ triedPoster.delete(savedId); setTimeout(() => fillPosters(true), 400); }
+  setTimeout(() => askDup(), 450);
   setTimeout(render, reduce ? 0 : 120);
   toast(converting === 'seen' ? '본 작품으로 옮겼어요' : converting === 'watching' ? '보는 중으로 옮겼어요' : editingId ? '수정했어요'
     : formMode === 'want' ? '볼 작품에 담았어요' : formMode === 'watching' ? '보는 중에 담았어요' : '크레딧에 올렸어요');
@@ -1287,7 +1306,7 @@ form.addEventListener('submit', ev => {
 $('#fTitle').addEventListener('input', e => { e.target.style.borderColor = ''; });
 
 /* 폼 안 포스터 고르기 */
-let picked = null, pickT, pickSeq = 0;
+let picked = null, unpicked = false, pickT, pickSeq = 0;
 function pickMsg(html){ $('#pickMsg').innerHTML = html; }
 function renderPicks(list){
   const box = $('#picks'); box.textContent = '';
@@ -1315,7 +1334,7 @@ function updatePickMsg(n){
   else pickMsg('');
 }
 $('#pickMsg').addEventListener('click', e => {
-  if (e.target.closest('[data-unpick]')){ picked = null; $$('#picks .pick').forEach(x => x.setAttribute('aria-pressed', 'false')); updatePickMsg(1); }
+  if (e.target.closest('[data-unpick]')){ picked = null; unpicked = true; $$('#picks .pick').forEach(x => x.setAttribute('aria-pressed', 'false')); updatePickMsg(1); }
   if (e.target.closest('[data-tmdb]')) openTmdb();
   if (e.target.closest('[data-research]')) searchPicks();
 });
@@ -1341,13 +1360,13 @@ $('#tmdbForm').addEventListener('submit', async ev => {
   const btn = $('#tmdbSave'); btn.disabled = true; btn.textContent = '확인 중…';
   try {
     await tmdb('/configuration', {}, key);
-    lsSet(TMDB_KEY, key); renderTmdbBadge(); $('#tmdbDlg').close(); toast('포스터 설정을 켰어요');
+    lsSet(TMDB_KEY, key); lsSet(TMDB_AT, String(Date.now())); schedulePush(); renderTmdbBadge(); $('#tmdbDlg').close(); toast('포스터 설정을 켰어요');
     if (editDlg.open) searchPicks(); else fillPosters(true);
   } catch(err){
     $('#tmdbMsg').textContent = err.message === 'key' ? '키가 맞지 않아요. 맨 아래 API 키(32자리)를 다시 복사해 주세요' : '확인하지 못했어요. 인터넷 연결을 확인해 주세요';
   } finally { btn.disabled = false; btn.textContent = '저장'; }
 });
-$('#tmdbOff').addEventListener('click', () => { try { localStorage.removeItem(TMDB_KEY); } catch(_){} renderTmdbBadge(); $('#tmdbDlg').close(); toast('TMDB 키를 지웠어요'); });
+$('#tmdbOff').addEventListener('click', () => { try { localStorage.removeItem(TMDB_KEY); } catch(_){} lsSet(TMDB_AT, String(Date.now())); schedulePush(); renderTmdbBadge(); $('#tmdbDlg').close(); toast('TMDB 키를 지웠어요'); });
 
 function removeEntry(id){
   const n = nodes.get(id);
@@ -1355,6 +1374,45 @@ function removeEntry(id){
   if (n && n.isConnected && !reduce){ n.style.transition = 'opacity 180ms ease, transform 180ms var(--ease-out)'; n.classList.add('leaving'); setTimeout(() => { n.style.transition = ''; finish(); }, 180); }
   else finish();
 }
+
+/* ---------- 본 작품과 겹치는 볼 작품 ----------
+   제목(띄어쓰기·문장부호 무시)이나 TMDB 번호가 같으면 뺄지 물어본다. 시즌이 다르거나 개봉연도가 2년 넘게 다르면 다른 작품으로 본다. */
+const SEASON_RE = /\s*(?:시즌|season)\s*(\d+)\s*$/i;
+const seasonNo = e => ((e.season || '').match(/\d+/) || e.title.match(SEASON_RE)?.slice(1) || [''])[0];
+const baseT = e => normT(e.title.replace(SEASON_RE, ''));
+function sameWork(w, s){
+  const a = seasonNo(w), b = seasonNo(s); if (a && b && a !== b) return false;
+  if (w.tmdbId && w.tmdbId === s.tmdbId && w.tmdbType === s.tmdbType) return true;
+  return baseT(w) === baseT(s) && !(w.year && s.year && Math.abs(w.year - s.year) > 1);
+}
+const findDups = () => state.entries.filter(e => statusOf(e) === 'want' && !e.keepDup)
+  .map(w => [w, state.entries.find(s => statusOf(s) === 'seen' && sameWork(w, s))]).filter(([, s]) => s);
+const dupDlg = $('#dupDlg'); let dupIds = [], dupAsked = false;
+function askDup(auto = false){
+  if (auto && dupAsked || document.querySelector('dialog[open]')) return;
+  const dups = findDups(); if (!dups.length) return;
+  dupAsked = true; dupIds = dups.map(([w]) => w.id);
+  const many = dups.length > 1;
+  $('#dupMsg').textContent = many ? `볼 작품에 남아 있는 ${dups.length}개를 뺄까요? 남길 것은 체크를 풀어 주세요.` : '볼 작품에 아직 남아 있어요. 뺄까요?';
+  $('#dupList').innerHTML = dups.map(([w, s]) => `<label class="rank-row dup-row">${many ? `<input type="checkbox" value="${esc(w.id)}" checked>` : ''}<span class="body"><span class="t">${esc(w.title + (w.season ? ' ' + w.season : ''))}</span><span class="l">${esc([lastDate(s) ? dot(lastDate(s)) + '에 봄' : '본 작품에 있음', s.rating && '별점 ' + fmt(s.rating)].filter(Boolean).join(' · '))}</span></span></label>`).join('');
+  dupDlg.showModal();
+}
+function settleDup(removeIds){
+  const now = Date.now(); let n = 0;
+  dupIds.forEach(id => {
+    const w = state.entries.find(x => x.id === id); if (!w || statusOf(w) !== 'want') return;
+    if (!removeIds.includes(id)){ w.keepDup = true; w.updatedAt = now; return; }
+    /* 볼 작품에만 있던 포스터·메모는 본 기록이 비어 있을 때 넘겨준다 */
+    const s = state.entries.find(x => statusOf(x) === 'seen' && sameWork(w, x));
+    if (s && !s.poster && w.poster){ s.poster = w.poster; s.tmdbId = w.tmdbId; s.tmdbType = w.tmdbType; s.backdrop = w.backdrop; s.updatedAt = now; }
+    if (s && !s.memo && w.memo){ s.memo = w.memo; s.updatedAt = now; }
+    state.entries = state.entries.filter(x => x.id !== id); state.deleted[id] = now; n++;
+  });
+  dupIds = []; save(); dupDlg.close(); render();
+  toast(n ? `볼 작품에서 ${n}개를 뺐어요` : '볼 작품에 남겨 뒀어요');
+}
+$('#dupGo').addEventListener('click', () => { const boxes = $$('#dupList input'); settleDup(boxes.length ? boxes.filter(b => b.checked).map(b => b.value) : [...dupIds]); });
+$('#dupKeep').addEventListener('click', () => settleDup([]));
 
 /* ---------- 상세 ---------- */
 const detailDlg = $('#detailDlg'); let detailId = null;
@@ -1498,17 +1556,32 @@ async function copy(text){
 }
 
 /* ---------- 기기 간 동기화 (GitHub Gist) ---------- */
-const SYNC_KEY = 'endingcredit.sync', GIST_FILE = 'endingcredit-sync.json', GH = 'https://api.github.com';
+const SYNC_KEY = 'endingcredit.sync', GIST_FILE = 'endingcredit-sync.json', CFG_FILE = 'endingcredit-config.json', GH = 'https://api.github.com';
 const syncCfg = () => { try { return JSON.parse(lsGet(SYNC_KEY) || 'null'); } catch(_){ return null; } };
 const setSyncCfg = c => c ? lsSet(SYNC_KEY, JSON.stringify(c)) : (() => { try { localStorage.removeItem(SYNC_KEY); } catch(_){} })();
 let syncState = { busy: false, last: 0, err: '' };
 function ghFetch(path, token, opt = {}){
   return fetch(GH + path, Object.assign({}, opt, { headers: Object.assign({ 'Authorization': 'token ' + token, 'Accept': 'application/vnd.github+json' }, opt.body ? { 'Content-Type': 'application/json' } : {}) }));
 }
+/* TMDB 키 나누기 — 나중에 바꾼 쪽이 이긴다. 지운 것도 시각을 남겨서 다른 기기에 전해진다 */
+let remoteCfg = '';
+async function syncTmdbKey(token, id){
+  let rc = {}; try { rc = JSON.parse(remoteCfg || '{}') || {}; } catch(_){}
+  const rk = /^[\w.-]{20,600}$/.test(rc.tmdb || '') ? rc.tmdb : '', ra = +rc.at || 0;
+  const lk = tmdbKey(), la = +lsGet(TMDB_AT) || (lk ? 1 : 0);
+  if (ra > la || (ra === la && rk && rk !== lk)){
+    if (rk) lsSet(TMDB_KEY, rk); else try { localStorage.removeItem(TMDB_KEY); } catch(_){}
+    lsSet(TMDB_AT, String(ra)); renderTmdbBadge();
+    if (rk && rk !== lk){ if (editDlg.open) searchPicks(); fillPosters(true); }
+  } else if (la > ra){
+    await ghFetch('/gists/' + id, token, { method: 'PATCH', body: JSON.stringify({ files: { [CFG_FILE]: { content: JSON.stringify({ tmdb: lk, at: la }) } } }) });
+  }
+}
 async function readGist(token, id){
   const r = await ghFetch('/gists/' + id + '?t=' + Date.now(), token);
   if (r.status === 401) throw new Error('token'); if (r.status === 404) throw new Error('nogist'); if (!r.ok) throw new Error('http');
   const g = await r.json(); const f = g.files && g.files[GIST_FILE]; if (!f) throw new Error('nogist');
+  remoteCfg = (g.files[CFG_FILE] || {}).content || '';
   const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
   return migrate(JSON.parse(txt));
 }
@@ -1580,7 +1653,7 @@ async function importDaylog(quiet = true){
   try { movies = await daylogMovies(cfg.token); } catch(_){ if (!quiet) toast('데이로그를 읽지 못했어요. 잠시 후 다시 해주세요'); return; }
   if (!movies){ if (!quiet) toast('데이로그 동기화 데이터를 찾지 못했어요'); return; }
   state.dlSeen = state.dlSeen || {};
-  const norm = s => s.replace(/\s+/g, '').toLowerCase();
+  const norm = normT;
   const have = new Set(state.entries.map(e => norm(e.title)));
   const added = [];
   movies.forEach(({ note, kind, where }, title) => {
@@ -1608,6 +1681,8 @@ async function syncNow(quiet = true){
     }
     if (sigOf(merged) !== sigOf(remote)) await writeGist(cfg.token, cfg.gistId, state);
     syncState.last = Date.now(); syncState.err = '';
+    try { await syncTmdbKey(cfg.token, cfg.gistId); } catch(_){} /* 키를 못 나눠도 기록 동기화는 성공으로 본다 */
+    askDup(true);
     if (Date.now() - dlLast > 10*60*1000){ dlLast = Date.now(); setTimeout(() => importDaylog(true), 0); }
   } catch(e){
     syncState.err = e.message === 'token' ? '토큰이 만료됐거나 맞지 않아요' : e.message === 'nogist' ? '클라우드 기록을 찾지 못했어요' : '인터넷 연결을 확인해주세요';
@@ -1663,7 +1738,7 @@ $('#syncFoot').addEventListener('click', async e => {
       if (!gid){
         const newId = await createGist(token, state);
         setSyncCfg({ token, gistId: newId }); syncState.last = Date.now(); renderSyncBadge(); $('#syncDlg').close();
-        toast('동기화를 켰어요 · 이 기기 기록을 클라우드에 올렸어요'); dlLast = Date.now(); importDaylog(true);
+        toast('동기화를 켰어요 · 이 기기 기록을 클라우드에 올렸어요'); dlLast = Date.now(); importDaylog(true); syncNow(true);
         return;
       }
       const remote = await readGist(token, gid);
@@ -1695,7 +1770,7 @@ $('#syncBody').addEventListener('click', async e => {
     await writeGist(token, gid, state);
     setSyncCfg({ token, gistId: gid }); syncState.last = Date.now(); syncState.err = '';
     $('#syncDlg').close(); render(); renderSyncBadge();
-    dlLast = Date.now(); setTimeout(() => importDaylog(true), 2500);
+    dlLast = Date.now(); setTimeout(() => importDaylog(true), 2500); syncNow(true);
     toast({ remote: '클라우드 기록으로 바꿨어요', merge: '합쳐서 맞췄어요', local: '이 기기 기록으로 맞췄어요' }[how]);
   } catch(_){ toast('실패했어요. 잠시 후 다시 해주세요'); }
 });
@@ -1707,6 +1782,7 @@ $$('.appVer').forEach(el => { el.textContent = APP_VERSION; });
 load(); applyTheme(); setView('seen'); renderHero(); renderStats(); renderSyncBadge(); renderTmdbBadge(); syncNow(true);
 setTimeout(() => fillPosters(true), 4000);
 checkAddLink();
+if (!syncCfg()) setTimeout(() => askDup(true), 600);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
   const hadController = !!navigator.serviceWorker.controller;
